@@ -343,6 +343,18 @@ implies an effect it does not have — the hierarchy is size and colour. A real
 bold would mean committing a font file, which is a lot of weight for a link
 preview.
 
+**The site is verified in Google Search Console** by a file Google issued:
+`public/googlebcb6b6b03ed67130.html`, 53 bytes, committed verbatim and served
+from the root. Nothing imports it and nothing links to it, which is exactly
+why `tests/search-console.spec.ts` asserts it is still there — deleting it
+would lapse the verification silently, and the search data would stop arriving
+weeks before anyone connected the two.
+
+Verification is also the only way to see whether any of the above works. The
+pages can be perfect and still be unknown to a search engine: a site is found
+by a link from somewhere else or by being told, and until this was set up,
+neither had happened.
+
 ## Several files at once
 
 All three ways in — a drop, the picker, and a file the operating system hands

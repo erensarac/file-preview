@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { LANDING_PAGES } from "../lib/landing";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "../lib/site";
 
 /**
  * The schema.org markup, checked against the page it sits on.
@@ -39,7 +40,7 @@ test("the home page describes itself as the application it is", async ({
   const app = ofType(await schemasOn(page), "WebApplication");
 
   expect(app["@context"]).toBe("https://schema.org");
-  expect(app.name).toBe("file");
+  expect(app.name).toBe(SITE_NAME);
   // The description is the page's own, not a second copy written for crawlers.
   const description = await page
     .locator('head meta[name="description"]')
@@ -63,21 +64,31 @@ test.describe("every landing page", () => {
       await page.goto(`/${landing.slug}`);
       const schemas = await schemasOn(page);
 
+      /*
+       * The same application as everywhere else — same name, same address.
+       *
+       * This is the assertion an earlier version had backwards: it required
+       * each page's markup to carry that page's own title and URL, which
+       * describes nine applications rather than nine pages about one. What
+       * distinguishes these pages is their metadata and their breadcrumb, not
+       * the identity of the thing they are about.
+       */
       const app = ofType(schemas, "WebApplication");
-      expect(app.name).toBe(landing.title);
-      expect(app.description).toBe(landing.description);
-      // The URL it claims is the one the page declares as canonical, so the
-      // two cannot point at different pages.
+      expect(app.name).toBe(SITE_NAME);
+      expect(app.url).toBe(`${SITE_URL}/`);
+      expect(app.description).toBe(SITE_DESCRIPTION);
+
       const canonical = await page
         .locator('head link[rel="canonical"]')
         .getAttribute("href");
-      expect(app.url).toBe(canonical);
+      // And the canonical is this page, not the application's.
+      expect(canonical).toBe(`${SITE_URL}/${landing.slug}`);
 
       // The trail is one level deep and its second step is this page.
       const crumbs = ofType(schemas, "BreadcrumbList");
       const items = crumbs.itemListElement as Record<string, unknown>[];
       expect(items).toHaveLength(2);
-      expect(items[0]!.name).toBe("file");
+      expect(items[0]!.name).toBe(SITE_NAME);
       expect(items[1]!.name).toBe(landing.headline);
       expect(items[1]!.item).toBe(canonical);
     });

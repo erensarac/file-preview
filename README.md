@@ -343,6 +343,35 @@ implies an effect it does not have — the hierarchy is size and colour. A real
 bold would mean committing a font file, which is a lot of weight for a link
 preview.
 
+## What a search engine is told
+
+Three things carry the same claims — the page metadata, the Open Graph card
+and schema.org markup — so `lib/site.ts` holds the name and the one-line
+description, and the other two derive from it. That is not tidiness: Google's
+rule is that structured data must agree with the page it sits on, and markup
+found disagreeing is a reason to discard the markup or distrust the site.
+
+`lib/structured-data.ts` builds a `WebApplication` for the home page and one
+per landing page, named and described by that page, plus a two-step
+`BreadcrumbList`. `featureList` comes from the format registry, so a format
+added there is advertised by the same one-line change and a format removed
+stops being advertised.
+
+Two fields are deliberately absent. There is no `aggregateRating` or `review`:
+both would put stars in a search result and both would be invented, because
+nobody has rated this. There is no `dateModified` either — a date that updates
+on every deployment describes the build rather than the page, and is the
+pattern that teaches a crawler to ignore the field. The same reasoning keeps
+`lastModified` out of the sitemap.
+
+`tests/structured-data.spec.ts` compares the markup against each page's own
+title, description and canonical URL rather than merely asserting it is
+present, and walks the parsed tree to prove no page has grown a rating. It
+walks the tree rather than searching the text because the first version of
+that check searched for "review" and would have failed everywhere: "preview"
+contains it, and this product is called *file — preview any file in your
+browser*.
+
 ## Several files at once
 
 All three ways in — a drop, the picker, and a file the operating system hands

@@ -56,6 +56,35 @@ test("the home page describes itself as the application it is", async ({
   expect((app.featureList as string[]).length).toBeGreaterThan(5);
 });
 
+test("the home page says what the site is called", async ({ page }) => {
+  await page.goto("/");
+  const site = ofType(await schemasOn(page), "WebSite");
+
+  // Without this Google names the site after the domain, and the registrable
+  // domain here belongs to the host rather than to us.
+  expect(site.name).toBe(SITE_NAME);
+  expect(site.url).toBe(`${SITE_URL}/`);
+  expect(site.alternateName).toBe("File Preview");
+
+  // The other signal that carries it.
+  const ogSiteName = await page
+    .locator('head meta[property="og:site_name"]')
+    .getAttribute("content");
+  expect(ogSiteName).toBe(SITE_NAME);
+});
+
+test("only the home page claims the site name", async ({ page }) => {
+  /*
+   * Google supports one site name per domain and reads it from the root. A
+   * landing page repeating the claim is at best ignored and at worst a second
+   * answer to a question that takes one.
+   */
+  await page.goto(`/${LANDING_PAGES[0]!.slug}`);
+  const types = (await schemasOn(page)).map((schema) => schema["@type"]);
+
+  expect(types).not.toContain("WebSite");
+});
+
 test.describe("every landing page", () => {
   for (const landing of LANDING_PAGES) {
     test(`${landing.slug} carries markup that matches the page`, async ({

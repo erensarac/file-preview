@@ -38,6 +38,32 @@ function formatNames(): string[] {
   return [...new Set(FORMATS.map((format) => format.label))];
 }
 
+/**
+ * What this site is called.
+ *
+ * Without it Google derives a name from the domain, and the registrable
+ * domain here is `vercel.app` — so the results said **Vercel**, which is the
+ * host rather than the thing being hosted.
+ *
+ * This has to live on the home page and nowhere else: Google supports one
+ * site name per domain or subdomain and reads it from the root. A subdomain
+ * counts, which is the only reason this works at all before there is a domain
+ * of our own.
+ *
+ * `alternateName` is the second option it may fall back on, and it earns its
+ * place here: `file` alone is a common word, and a search engine deciding it
+ * is too generic to be a name has somewhere else to look.
+ */
+export function websiteSchema(): JsonLd {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE_NAME,
+    alternateName: "File Preview",
+    url: `${SITE_URL}/`,
+  };
+}
+
 /** The product itself, as it appears on the home page. */
 export function siteSchema(): JsonLd {
   return {

@@ -6,7 +6,7 @@ import FileWorkbench from "@/components/FileWorkbench";
 import StructuredData from "@/components/StructuredData";
 import { getFormat } from "@/lib/formats";
 import { LANDING_PAGES, landingPageBySlug } from "@/lib/landing";
-import { breadcrumbSchema, landingSchema } from "@/lib/structured-data";
+import { breadcrumbSchema, siteSchema } from "@/lib/structured-data";
 
 /**
  * One page per format, from `lib/landing.ts`.
@@ -56,7 +56,7 @@ export default async function ViewerPage({
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col px-4 py-10 sm:px-6 sm:py-16">
-      <StructuredData schema={landingSchema(page)} />
+      <StructuredData schema={siteSchema()} />
       <StructuredData schema={breadcrumbSchema(page)} />
       <header className="mb-8">
         <p className="mb-3 text-sm text-muted">

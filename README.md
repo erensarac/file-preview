@@ -351,11 +351,14 @@ description, and the other two derive from it. That is not tidiness: Google's
 rule is that structured data must agree with the page it sits on, and markup
 found disagreeing is a reason to discard the markup or distrust the site.
 
-`lib/structured-data.ts` builds a `WebApplication` for the home page and one
-per landing page, named and described by that page, plus a two-step
-`BreadcrumbList`. `featureList` comes from the format registry, so a format
-added there is advertised by the same one-line change and a format removed
-stops being advertised.
+`lib/structured-data.ts` builds one `WebApplication` — the same one on every
+page, because there is one application: it is called `file` and it lives at
+the root. A landing page is a page *about* it, which its own title, canonical
+URL and a two-step `BreadcrumbList` already say. Markup that gave each page
+its own name and URL would describe nine applications and scatter across nine
+entities what should collect under one. `featureList` comes from the format
+registry, so a format added there is advertised by the same one-line change
+and a format removed stops being advertised.
 
 Two fields are deliberately absent. There is no `aggregateRating` or `review`:
 both would put stars in a search result and both would be invented, because

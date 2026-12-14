@@ -61,19 +61,21 @@ export function siteSchema(): JsonLd {
   };
 }
 
-/**
- * A landing page: the same application, described by the one format that page
- * is about, with its own name and description so the nine pages do not read as
- * one page repeated.
+/*
+ * There is no per-landing-page variant of the above, and that is the point.
+ *
+ * The first version gave each landing page its own `name` and `url`, taken
+ * from that page — which describes nine applications called nine different
+ * things at nine different addresses. There is one application. It is called
+ * `file` and it lives at the root; a landing page is a page *about* it, which
+ * is what the page's own title, description and canonical URL already say,
+ * and what the breadcrumb below says in markup.
+ *
+ * So every page declares the same application. Repeating identical markup
+ * across a site is ordinary — it is how an organisation or a logo is
+ * declared — and it is the thing that lets a search engine collect nine pages
+ * under one entity instead of scattering them.
  */
-export function landingSchema(page: LandingPage): JsonLd {
-  return {
-    ...siteSchema(),
-    name: page.title,
-    url: `${SITE_URL}/${page.slug}`,
-    description: page.description,
-  };
-}
 
 /**
  * Where a landing page sits: one level under the home page.

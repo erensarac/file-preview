@@ -360,6 +360,14 @@ entities what should collect under one. `featureList` comes from the format
 registry, so a format added there is advertised by the same one-line change
 and a format removed stops being advertised.
 
+The home page additionally carries a `WebSite` node, and only the home page:
+Google supports one site name per domain or subdomain and reads it from the
+root. Without it the results named the site **Vercel** — derived from the
+registrable domain, which belongs to the host rather than to this. An
+`alternateName` is offered because `file` on its own is a common word, and a
+search engine that judges it too generic to be a name needs somewhere else to
+look.
+
 Two fields are deliberately absent. There is no `aggregateRating` or `review`:
 both would put stars in a search result and both would be invented, because
 nobody has rated this. There is no `dateModified` either — a date that updates

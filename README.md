@@ -697,6 +697,31 @@ there — including lines that impersonate other entries.
   the user gets our message instead of a bare 413 — the upload is never
   attempted.
 
+## The Node version is declared, not inherited
+
+`package.json` asks for Node `>=22.12.0`, and the number is not arbitrary:
+`require()` of an ES module became possible there, and was backported to
+20.19. Below that line, a CommonJS package requiring an ESM one throws
+`ERR_REQUIRE_ESM`.
+
+That is not hypothetical here. `isomorphic-dompurify` pulls in jsdom, jsdom
+pulls in `html-encoding-sniffer`, and that package — CommonJS — requires
+`@exodus/bytes`, which ships ESM. On a modern Node this resolves silently. On
+an older one it throws, the Word parser fails, and the browser is told the
+document may be corrupt.
+
+**Word was the only format affected, and that is the clue that identified it.**
+It is the only server-parsed format that reaches the sanitiser: Excel never
+touches it, and Markdown is sanitised in the browser. So Excel kept working
+and Word did not, for months, because nothing checked Word on the deployment
+until `tests-deployment/word.spec.ts` was added — and it failed on its first
+run.
+
+Declaring the floor here rather than leaving it to the platform's default is
+the point. A deployment inherits whatever Node its host happens to select, and
+the difference between that and what CI runs is invisible until something in
+the dependency tree depends on it.
+
 ## Dependencies and advisories
 
 `scripts/audit.mjs` is the gate, and CI runs it on every pull request. It

@@ -46,7 +46,7 @@ lib/parse-child.mjs     What that process runs. Loaded by path, so it is not bun
 lib/telemetry.ts        The shape of a failure report, and what it may not carry.
 app/actions/preview.ts  The upload API, as a server action. Re-validates everything.
 app/actions/telemetry.ts Where a browser-side failure is reported. Validates every field.
-middleware.ts           Refuses a POST shaped like a server action but carrying none.
+proxy.ts                Refuses a POST shaped like a server action but carrying none.
 components/             DropZone, PreviewPane, and one viewer per Preview kind.
 ```
 
@@ -168,8 +168,28 @@ the modern format gets, so a locked file does not read as a broken one.
 
 ## Archives
 
-A `.zip` opens as a list of what is inside it: every entry's name, its unpacked
-size and its packed size, filterable by name.
+A `.zip` opens as the folders it stands for: directories you can walk into, a
+trail back out, and each row carrying its unpacked and packed size. A folder's
+size is summed from what is under it, so "how much is in here" is answerable
+without opening it.
+
+A zip has no directories, only names with slashes in them, so the tree is an
+agreement about how to read a flat list. `lib/archive-tree.ts` makes that
+agreement explicit and holds one rule above the rest: **a segment is a label,
+never a path component.** `../../etc/passwd` is a legal entry name, and it
+shows as a folder called `..` containing a folder called `..` — which is both
+what the file says and visibly odd, where a resolved path would be a quiet lie.
+
+**A zip made on macOS is filtered.** Finder writes a parallel `__MACOSX/` tree
+holding an AppleDouble file per real one — `__MACOSX/docs/._guide.md` beside
+`docs/guide.md` — so an unfiltered listing shows every file twice, once real
+and once as a few hundred bytes of resource fork, and the archive looks about
+twice the size it is. Those and `.DS_Store` are hidden, and the count is shown
+rather than the difference being left as a mystery.
+
+The filter reaches the whole archive rather than the folder in front of you,
+and shows full paths: someone typing a name is asking where it is, and "not in
+this directory" would be true and useless.
 
 **Nothing is decompressed.** A zip keeps an index of itself at the end of the
 file, so listing one means reading the last 64 KiB to find that record and then
@@ -194,9 +214,35 @@ Two things this format invites, and what is done about them:
   without reading them; the listing keeps that property by refusing to collect
   past the count the guard would reject anyway.
 
+A file inside the archive opens by clicking it. That is the one place this
+feature decompresses anything, and it changes what the safety argument rests
+on: the listing trusts the archive's own bookkeeping precisely so nothing is
+inflated, while opening an entry inflates exactly one, at a person's explicit
+request.
+
+So the ceiling is counted from the bytes that actually arrive rather than from
+the size the archive declares — a zip may claim sixty-four bytes for something
+that expands to two megabytes, and the declared figure is a claim by the same
+file that would benefit from lying. A fixture with its central directory
+patched to tell exactly that lie is what pins it. `DecompressionStream` does
+the inflating, so there is no new dependency; "deflate-raw" rather than
+"deflate", because a zip stores compressed data without a zlib wrapper.
+
+Everything downstream is the registry's: a CSV inside an archive opens as the
+same table a dropped CSV does, under the same size cap for its format.
+
+That includes the server-parsed ones: a `.xlsx` inside an archive is extracted
+in the browser and then uploaded, exactly as the same file would be if it had
+been dropped on the page. This was refused at first, on the reasoning that
+bytes arriving inside another file were not offered for sending — but the
+container is not what is being chosen. Clicking `quarter.xlsx` in an archive
+and dropping `quarter.xlsx` are the same request, and answering them
+differently would make the rule depend on where a file happened to be rather
+than on what it is. The pane says "converted on server" for that file, as it
+does for any other, so where it was parsed is still on screen.
+
 Office formats are zips too, and they keep opening as themselves: detection is
-by extension, so only a file actually named `.zip` is listed. Opening a file
-*inside* an archive is a different feature and is not offered.
+by extension, so only a file actually named `.zip` is listed.
 
 ## Syntax highlighting
 
@@ -259,16 +305,17 @@ new `Preview` variant and viewer, as PDF and images did.
 ## Landing pages
 
 People do not search for "file preview" — they search for "open xlsx online" or
-"view a docx without Word". `lib/landing.ts` carries a page for seven of the
+"view a docx without Word". `lib/landing.ts` carries a page for nine of the
 eleven formats — the ones people name when they search — and
 `app/[viewer]/page.tsx` prerenders them with their own titles, descriptions and
 canonical URLs.
 
 TSV and plain text have none, and that is a decision rather than a gap: TSV
 shares the CSV viewer and is looked for as a spreadsheet, and nobody searches
-for a plain-text viewer. The images page was the one real omission — "open a
-webp" is a search people make, usually because their system's photo viewer
-refused a file their browser handles perfectly well. `dynamicParams` is off, so an unlisted slug is a 404 rather than
+for a plain-text viewer. Everything else does, including the two formats that
+arrived most recently — "open xls online" and "see inside a zip" are both
+searches made by someone holding a file their computer will not open, which is
+the whole premise. `dynamicParams` is off, so an unlisted slug is a 404 rather than
 a dynamic segment answering for every unknown path on the site.
 
 The copy lives apart from `lib/formats.ts` deliberately: that registry describes
@@ -295,6 +342,46 @@ font ships a single weight, so declaring one renders identically and only
 implies an effect it does not have — the hierarchy is size and colour. A real
 bold would mean committing a font file, which is a lot of weight for a link
 preview.
+
+## What a search engine is told
+
+Three things carry the same claims — the page metadata, the Open Graph card
+and schema.org markup — so `lib/site.ts` holds the name and the one-line
+description, and the other two derive from it. That is not tidiness: Google's
+rule is that structured data must agree with the page it sits on, and markup
+found disagreeing is a reason to discard the markup or distrust the site.
+
+`lib/structured-data.ts` builds one `WebApplication` — the same one on every
+page, because there is one application: it is called `file` and it lives at
+the root. A landing page is a page *about* it, which its own title, canonical
+URL and a two-step `BreadcrumbList` already say. Markup that gave each page
+its own name and URL would describe nine applications and scatter across nine
+entities what should collect under one. `featureList` comes from the format
+registry, so a format added there is advertised by the same one-line change
+and a format removed stops being advertised.
+
+The home page additionally carries a `WebSite` node, and only the home page:
+Google supports one site name per domain or subdomain and reads it from the
+root. Without it the results named the site **Vercel** — derived from the
+registrable domain, which belongs to the host rather than to this. An
+`alternateName` is offered because `file` on its own is a common word, and a
+search engine that judges it too generic to be a name needs somewhere else to
+look.
+
+Two fields are deliberately absent. There is no `aggregateRating` or `review`:
+both would put stars in a search result and both would be invented, because
+nobody has rated this. There is no `dateModified` either — a date that updates
+on every deployment describes the build rather than the page, and is the
+pattern that teaches a crawler to ignore the field. The same reasoning keeps
+`lastModified` out of the sitemap.
+
+`tests/structured-data.spec.ts` compares the markup against each page's own
+title, description and canonical URL rather than merely asserting it is
+present, and walks the parsed tree to prove no page has grown a rating. It
+walks the tree rather than searching the text because the first version of
+that check searched for "review" and would have failed everywhere: "preview"
+contains it, and this product is called *file — preview any file in your
+browser*.
 
 ## Several files at once
 
@@ -444,6 +531,20 @@ Three things are deliberately absent, and specs assert their absence:
   arrival, which meant the precise size had already left the device. A spec
   caught that.
 
+The same report also goes out as an analytics custom event, through the
+cookieless client already here for traffic — no second vendor, no new
+dependency, and the payload built from the same type, so the three exclusions
+above cannot be worked around by the second route. The line is written first
+and unconditionally: it is the record that survives a plan without custom
+events, an unreachable vendor, or any other reason the second half might
+quietly do nothing.
+
+That second route exists because the first was not enough. During a release in
+which no Office file could be opened at all, the line was being written the
+whole time and helped nobody — the diagnosis came from driving a browser at
+production. A log that only a dashboard visit reveals is an archive rather than
+observability.
+
 A client-parsed file therefore still touches the network exactly never when it
 opens, and sends this one line when it does not. Every field of it is validated
 on arrival rather than trusted: the action is reachable by anyone and its
@@ -514,7 +615,7 @@ there — including lines that impersonate other entries.
 - A `multipart/form-data` POST to a page path is decoded by the framework as a
   server action submission, and answered with a 500 when there is no action to
   find — a server error anyone could provoke with one `curl`, in the same log
-  that failures are supposed to be visible in. `middleware.ts` refuses those
+  that failures are supposed to be visible in. `proxy.ts` refuses those
   with a 405 before decoding is attempted. It keys on the `Next-Action` header
   that a genuine call carries, so a `<form action={…}>` posting without
   JavaScript would be refused by it; there is no such form here, and adding one
@@ -543,6 +644,22 @@ there — including lines that impersonate other entries.
   from having no network. `components/FileWorkbench.tsx` tells the two apart
   by asking for a status directly, so a refused upload says to wait a minute
   rather than blaming the connection.
+- The parsers are marked **external** and referenced from traced code, and both
+  halves are load-bearing. External means "left on disk as files" rather than
+  compiled into a server chunk — and a chunk is invisible to the child process,
+  which resolves them from `node_modules` at runtime. Being referenced is what
+  makes the tracer include them at all: the child is spawned by path, so the
+  bundler never reads it, and the only mentions of `exceljs`, `mammoth` and
+  `xlsx` were inside a file nothing analysed. The deployment shipped the child
+  and none of its parsers, every Office upload failed, and every local test
+  passed. `tests/tracing.spec.ts` now reads the build's own manifest, because
+  the thing to check is the artefact rather than a server that happens to have
+  `node_modules` beside it.
+- A parser that could not be **started** is reported as our failure, not as a
+  problem with the file. They are opposite claims, and collapsing them is not
+  hypothetical: the deployment check found production telling people a
+  perfectly good workbook might be corrupt, because a child process that never
+  ran and a parser that read a file and refused it arrived at the same message.
 - Office parsing runs in a **process of its own** (`lib/parse-runner.ts`) with
   two budgets it cannot exceed: 8 s of wall clock and 256 MB of heap. A
   document that runs away is stopped rather than abandoned, and the user is
@@ -566,14 +683,42 @@ there — including lines that impersonate other entries.
   100,000-cell budget, completes in about 2.9 s inside the 256 MB ceiling.
 - All of those numbers come from a development container with 16 GB and no
   cgroup limit. On a serverless platform the function has its own memory budget
-  that this child draws from, so the ceiling is a share of a share, and the
-  spawn cost on a cold instance is unmeasured.
+  that this child draws from, so the ceiling is a share of a share.
+- On the deployment itself, measured from a browser rather than reasoned about:
+  a 6.9 KB workbook opens in **935 ms** on the first upload of a run and a
+  `.xls` in **326 ms** on the second — end to end, including the request, the
+  spawn, the module load and the parse. "First of a run" is not the same as a
+  cold instance, which cannot be forced from outside, so the first figure is an
+  upper bound on a warm one rather than a measurement of a cold one.
 - Server-parsed formats are capped at 4 MB because the deployment rejects
   larger request bodies at its edge, before any of this code runs. Raising a
   cap past that ceiling **fails the build** rather than shipping a limit the
   platform will silently override. Oversized files are caught in the browser so
   the user gets our message instead of a bare 413 — the upload is never
   attempted.
+
+## Dependencies and advisories
+
+`scripts/audit.mjs` is the gate, and CI runs it on every pull request. It
+fails on any high or critical advisory except the ones listed in it by
+identifier, each carrying the reason it was accepted — and it fails just as
+loudly when an exception stops being reported, because that means the
+advisory was fixed and the exception outlived it.
+
+It replaced `npm audit --audit-level=high`, which had gone permanently red.
+A high-severity advisory landed against `unzipper`, which reaches this tree
+through `exceljs`, and npm's only remedy is `exceljs@1.7.0` — three majors
+back, for the parser this project leans on hardest. A check that always fails
+carries as much information as one that always passes.
+
+One advisory is accepted today: `GHSA-2756-j7rr-9464`, Zip Slip in `unzipper`.
+It applies when extracted entries are written to disk, and `lib/parse-child.mjs`
+calls `workbook.xlsx.load(bytes)` — parsed in memory, never extracted to a
+path. That was checked at the call site rather than assumed.
+
+`xlsx` is installed from a tarball URL and the advisory database keys on
+registry versions, so npm audit has nothing to say about it either way. Its
+silence there is not evidence of anything.
 
 ## Development
 

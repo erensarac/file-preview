@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
@@ -424,12 +424,62 @@ export async function buildFixtures(): Promise<void> {
   const archive = new JSZip();
   archive.file("readme.txt", "just a file\n");
   archive.folder("docs")!.file("guide.md", "# Guide\n\nsome text\n");
+  archive.file("docs/img/logo.txt", "pretend this is a picture\n");
   archive.file("../../etc/passwd", "not actually going anywhere\n");
   archive.file("data/big.csv", "col\n" + "1\n".repeat(4000));
+  /*
+   * What Finder puts in a zip: a parallel tree with an AppleDouble file per
+   * real one, plus the usual .DS_Store. Without filtering, a listing shows
+   * every file twice — once real, once as a few hundred bytes of resource
+   * fork — which is the complaint this fixture exists to reproduce.
+   */
+  archive.file("__MACOSX/._readme.txt", "resource fork\n");
+  archive.file("__MACOSX/docs/._guide.md", "resource fork\n");
+  archive.file("docs/.DS_Store", "finder bookkeeping\n");
+  /*
+   * A real workbook inside, not a stand-in: opening it has to travel the whole
+   * route a dropped .xlsx takes — extracted here, detected by name, uploaded,
+   * parsed on the server, rendered as a table. A placeholder would only prove
+   * that the click did something.
+   */
+  archive.file("reports/quarter.xlsx", readFileSync(at("report.xlsx")));
+  // Stored rather than deflated, which is a different read path entirely.
+  archive.file("stored.txt", "kept as-is, not compressed\n", {
+    compression: "STORE",
+  });
   writeFileSync(
     at("bundle.zip"),
     await archive.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }),
   );
+
+  /*
+   * An archive that lies about how big something inside it is.
+   *
+   * The declared sizes are a claim by the same file that would benefit from
+   * lying, so the ceiling on opening an entry has to be counted from the bytes
+   * that actually arrive. Nothing that writes a zip honestly can produce this
+   * case, so it is made by hand: a real archive with one entry's declared
+   * uncompressed size overwritten with a small number.
+   */
+  const liar = new JSZip();
+  liar.file("looks-small.txt", "x".repeat(2 * 1024 * 1024));
+  const lying = await liar.generateAsync({
+    type: "nodebuffer",
+    compression: "DEFLATE",
+  });
+
+  const CENTRAL_SIGNATURE = 0x02014b50;
+  const view = new DataView(lying.buffer, lying.byteOffset, lying.byteLength);
+  let patched = false;
+  for (let at = 0; at + 46 < lying.byteLength; at += 1) {
+    if (view.getUint32(at, true) !== CENTRAL_SIGNATURE) continue;
+    // Uncompressed size sits at +24 of a central directory header.
+    view.setUint32(at + 24, 64, true);
+    patched = true;
+    break;
+  }
+  if (!patched) throw new Error("could not find the central directory to patch");
+  writeFileSync(at("lying.zip"), lying);
 
   /*
    * The pre-2007 format, written by the same library that reads it.

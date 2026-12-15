@@ -40,6 +40,36 @@ import { join } from "node:path";
  * written, taken deliberately.
  */
 
+/**
+ * Never called. It exists so the deployment contains the parsers.
+ *
+ * The child is a plain `.mjs` spawned by path, which is what lets it be
+ * stopped — and it means the bundler never reads it. `next.config.ts` copies
+ * the file into the traced output, but copying a file is not the same as
+ * following what it imports: `exceljs`, `mammoth` and `xlsx` are named only
+ * inside it, so nothing told the tracer they were needed.
+ *
+ * The result was a deployment that shipped the child and none of its parsers.
+ * Every Office upload failed, and — until the message was fixed — told the
+ * user their file might be corrupt. Measured rather than reasoned: before this
+ * function existed, `grep -rl node_modules/exceljs .next/server/**\/*.nft.json`
+ * matched **zero** files.
+ *
+ * Dynamic imports in a module the tracer *does* read make it follow them, and
+ * following them brings their transitive dependencies too, which is the part a
+ * hand-written include list cannot get right. The environment check is what
+ * stops the compiler folding this away as unreachable; `tests/tracing.spec.ts`
+ * asserts the effect on the build output rather than trusting the trick.
+ */
+export async function parsersForTracing(): Promise<unknown[]> {
+  if (process.env.NEVER_SET !== "1") return [];
+  return Promise.all([
+    import("exceljs"),
+    import("mammoth"),
+    import("xlsx"),
+  ]);
+}
+
 /** A parse that has not finished by now is not going to. */
 export const PARSE_TIMEOUT_MS = 8_000;
 
@@ -55,6 +85,17 @@ export const PARSE_MEMORY_MB = 256;
 
 export class ParseTimeoutError extends Error {}
 export class ParseMemoryError extends Error {}
+
+/**
+ * The parser could not be *started*, or died without speaking.
+ *
+ * Distinct from `ParserError`, which is a parser reporting that it could not
+ * read a file, because the two are opposite claims: one is about the file and
+ * the other is about us. Collapsing them told a user their perfectly good
+ * workbook might be corrupt — which is what the deployment did, in production,
+ * for as long as nobody had checked.
+ */
+export class ParseUnavailableError extends Error {}
 
 /** The failure a parser reports for itself, carried back rather than thrown. */
 export class ParserError extends Error {
@@ -112,6 +153,14 @@ export function runParseInWorker(
   limits: WorkerLimits,
   timeoutMs: number = PARSE_TIMEOUT_MS,
   memoryMb: number = PARSE_MEMORY_MB,
+  /*
+   * A parameter for one reason: "the child is not on disk" is the failure this
+   * whole file's deployment risk is about — `next.config.ts` forces the file
+   * into the traced output, and nothing imports it, so the directive failing
+   * is silent. There is no other way to reach that path in a test, and it is
+   * not hypothetical: it is what a broken deployment looks like.
+   */
+  childPath: string = CHILD_PATH,
 ): Promise<{ result: WorkerResult; notices: string[] }> {
   return new Promise((resolve, reject) => {
     /*
@@ -127,7 +176,7 @@ export function runParseInWorker(
      */
     const child = spawn(
       process.execPath,
-      [`--max-old-space-size=${memoryMb}`, CHILD_PATH],
+      [`--max-old-space-size=${memoryMb}`, childPath],
       {
         /*
          * Structured clone rather than the default JSON. A few megabytes of
@@ -182,12 +231,23 @@ export function runParseInWorker(
 
       if (reply.ok) {
         finish(() => resolve({ result: reply.result, notices: reply.notices }));
+      } else if (reply.name === "ParserUnavailable") {
+        // The child could not load its parser. That is our deployment, not
+        // their file, and it must not arrive as a `ParserError`.
+        finish(() =>
+          reject(new ParseUnavailableError(`Parser unavailable: ${reply.message}`)),
+        );
       } else {
         finish(() => reject(new ParserError(reply.message, reply.name)));
       }
     });
 
-    child.on("error", (error) => finish(() => reject(error)));
+    // Spawn refused outright: the binary, the path, or the platform.
+    child.on("error", (error) =>
+      finish(() =>
+        reject(new ParseUnavailableError(`Could not start the parser: ${error.message}`)),
+      ),
+    );
 
     /*
      * The only place a memory kill can be recognised. The child dies without
@@ -205,9 +265,16 @@ export function runParseInWorker(
           );
           return;
         }
+        /*
+         * Died without replying, and not for memory. A missing child file
+         * looks exactly like this: node starts, cannot resolve the module,
+         * writes to stderr and exits 1. So does a platform that refuses to let
+         * a function spawn anything.
+         */
         reject(
-          new Error(
-            `Parse process stopped unexpectedly (code ${code}, signal ${signal})`,
+          new ParseUnavailableError(
+            `Parse process stopped unexpectedly (code ${code}, signal ${signal})` +
+              (stderr ? `: ${stderr.slice(0, 300)}` : ""),
           ),
         );
       });

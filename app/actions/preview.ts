@@ -22,15 +22,16 @@ import {
   looksEncryptedOffice,
 } from "@/lib/encrypted";
 import {
-  formatFailure,
   safeErrorName,
   sizeBucket,
   type FailurePhase,
 } from "@/lib/telemetry";
+import { reportFailure } from "@/lib/report-failure";
 import {
   ParseMemoryError,
   ParserError,
   ParseTimeoutError,
+  ParseUnavailableError,
 } from "@/lib/parse-runner";
 import { assertSafeArchive, ZipBombError } from "@/lib/zip-guard";
 
@@ -135,15 +136,13 @@ export async function previewFile(formData: FormData): Promise<PreviewResult> {
      * `lib/telemetry.ts` for why each of those is excluded.
      */
     const record = (phase: FailurePhase) =>
-      console.error(
-        formatFailure({
-          formatId: spec.id,
-          runtime: spec.runtime,
-          phase,
-          errorName: safeErrorName(error),
-          sizeBucket: sizeBucket(file.size),
-        }),
-      );
+      reportFailure({
+        formatId: spec.id,
+        runtime: spec.runtime,
+        phase,
+        errorName: safeErrorName(error),
+        sizeBucket: sizeBucket(file.size),
+      });
 
     /*
      * A password-protected `.xls` is only discovered by the parser.
@@ -165,6 +164,26 @@ export async function previewFile(formData: FormData): Promise<PreviewResult> {
       // rise in locked files is worth being able to see.
       record("guard");
       return { ok: false, error: encryptedMessage(spec.label) };
+    }
+
+    /*
+     * Ours, not theirs.
+     *
+     * The parser could not be started, or died without speaking — a missing
+     * traced file, a platform refusing to spawn, a crash before the first
+     * message. Every one of those is our failure, and the generic message
+     * blamed the file for it: a deployment check found production telling
+     * people a perfectly good workbook might be corrupt.
+     */
+    if (error instanceof ParseUnavailableError) {
+      record("parse");
+      return {
+        ok: false,
+        error:
+          `We couldn't start the converter for this ${spec.label} file. ` +
+          `That is a fault on our side rather than a problem with your file — ` +
+          `it is worth trying again shortly.`,
+      };
     }
 
     if (error instanceof ParseMemoryError) {

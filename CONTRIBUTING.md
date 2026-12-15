@@ -91,6 +91,38 @@ has a trade-off, the body is where it belongs, so the next person finds it with
 Pull requests are merged with a **merge commit**. Not squash, not rebase — the
 branch's own commits stay reachable in the history.
 
+## The deployment checks itself after every release
+
+`Verify deployment` opens real files against production whenever the platform
+reports a successful production deployment: an Excel file dropped on the page,
+a locked one, and a spreadsheet opened from inside a zip. It exists because of
+a release where **no Office file could be opened at all** — the suite green,
+the platform answering 200, and nobody the wiser until someone pushed a real
+file at the real deployment by hand.
+
+The run always starts and its first step prints what it was handed — event,
+state, environment, URL — and then says whether it is checking. Only the runs
+that will actually send traffic queue against each other; a preview build has
+its own lane, because three of them arriving at once once evicted the
+production check from the queue and cancelled it. That is not
+decoration. The first version decided in a job-level `if` keyed on the
+deployment's ref being `main`, which never matched, because the platform
+creates deployments against a commit; the check reported "skipped" after every
+release and was indistinguishable at a glance from one that had passed. A
+condition that is quietly always false still produces a green tick, so this
+one has to say so out loud.
+
+That failure could not have been caught locally. The parsers live in a child
+process spawned by path, so the bundler never reads it, and the deployment
+shipped the child script without them. A dev server has all of `node_modules`
+sitting beside it and cannot tell the difference; `tests/tracing.spec.ts` reads
+the build's trace manifest for exactly this reason, and the upload check is the
+backstop for whatever that spec does not think to look at.
+
+**If it goes red, the deployment is broken for users right now.** It is not a
+flaky end-to-end test to re-run — it drives a browser against production and
+asserts a fixture's own value appears on screen.
+
 ## Checking the rate limits
 
 Both things a caller can reach — uploading a file and reporting a browser-side
@@ -164,7 +196,13 @@ Three constraints that are easy to trip over:
 
 ## Server actions, and one thing that will refuse yours
 
-`middleware.ts` answers **405** to a `multipart/form-data` POST that carries no
+The file is `proxy.ts`, not `middleware.ts`: Next 16.3 deprecated that
+convention and warns about it at build time. The rename is the whole of the
+difference — a convention that is wrong about the name simply never runs, and
+a guard that never runs looks exactly like one that passes, which is why the
+specs that drive it matter more than the file's name does.
+
+`proxy.ts` answers **405** to a `multipart/form-data` POST that carries no
 `Next-Action` header. That exists because the framework decodes such a request
 as an action submission and throws when it cannot find one, answering 500 to a
 request anyone could send — a server error, in the log where real regressions

@@ -9,6 +9,7 @@ import {
   ParseMemoryError,
   ParserError,
   ParseTimeoutError,
+  ParseUnavailableError,
   runParseInWorker,
   type WorkerLimits,
 } from "@/lib/parse-runner";
@@ -164,6 +165,34 @@ test.describe("running a parse in its own process", () => {
     expect(result.kind).toBe("sheet");
   });
 
+  /**
+   * The failure a deployment can have while every local test passes.
+   *
+   * `next.config.ts` forces the child into the traced output because nothing
+   * imports it; if that directive ever stops working the file is simply not
+   * deployed. Production then answers every Office upload with a message about
+   * the *file* being unreadable — which is what it did, until a check that
+   * uploads a real workbook to the real deployment said otherwise.
+   */
+  test("a missing child is our failure, and says so", async () => {
+    const failure = await runParseInWorker(
+      "xlsx",
+      bytesOf("report.xlsx"),
+      LIMITS,
+      PARSE_TIMEOUT_MS,
+      PARSE_MEMORY_MB,
+      join(FIXTURE_DIR, "no-such-child.mjs"),
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ParseUnavailableError);
+    // Not a ParserError: that class means a parser read the file and refused
+    // it, which is the opposite claim and the opposite message.
+    expect(failure).not.toBeInstanceOf(ParserError);
+    // Node's own reason is carried through, so a log says which of the two
+    // shapes of "not there" happened.
+    expect((failure as Error).message).toMatch(/cannot find module/i);
+  });
+
   test("the defaults sit between what files need and what the platform allows", () => {
     // A parse has to fail with our message rather than the deployment's
     // timeout page, which says nothing a user can act on.
@@ -174,5 +203,36 @@ test.describe("running a parse in its own process", () => {
     // plausible function size, so a real document never meets it.
     expect(PARSE_MEMORY_MB).toBeGreaterThan(64);
     expect(PARSE_MEMORY_MB).toBeLessThan(1_024);
+  });
+});
+
+/**
+ * The classification the child makes before replying.
+ *
+ * Checked directly because the alternative is breaking a deployment to see it:
+ * a dependency missing from the bundle throws inside the same try that catches
+ * parse errors, and for a while that meant a missing library and a malformed
+ * workbook produced the same sentence for the user.
+ */
+test.describe("whose fault a child's failure is", () => {
+  test("a missing module is ours", async () => {
+    const { unavailable } = await import("@/lib/parse-child.mjs");
+
+    expect(unavailable({ code: "ERR_MODULE_NOT_FOUND" })).toBe(true);
+    expect(unavailable(new Error("Cannot find module 'exceljs'"))).toBe(true);
+    expect(unavailable(new Error("Cannot find package 'mammoth'"))).toBe(true);
+  });
+
+  test("a parser refusing a file is theirs", async () => {
+    const { unavailable } = await import("@/lib/parse-child.mjs");
+
+    // The real messages exceljs and mammoth produce for a broken file must not
+    // be swept into "our fault", or a genuinely corrupt upload would be met
+    // with an apology and an invitation to try again.
+    expect(unavailable(new Error("Can't find end of central directory"))).toBe(
+      false,
+    );
+    expect(unavailable(new Error("Corrupted zip: missing bytes"))).toBe(false);
+    expect(unavailable(undefined)).toBe(false);
   });
 });

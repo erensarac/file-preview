@@ -95,7 +95,13 @@ branch's own commits stay reachable in the history.
 
 `Verify deployment` opens real files against production whenever the platform
 reports a successful production deployment: an Excel file dropped on the page,
-a locked one, and a spreadsheet opened from inside a zip. It exists because of
+a locked one, a Word document, and a spreadsheet opened from inside a zip.
+
+Word was missing from that list for a while, and its absence had a shape worth
+remembering: two of the three server-parsed formats are Excel, both were
+checked, and the third — the one with the longest chain behind it, since
+mammoth's HTML is then sanitised through `isomorphic-dompurify` and jsdom —
+was not. A release that broke only Word would have left the suite green. It exists because of
 a release where **no Office file could be opened at all** — the suite green,
 the platform answering 200, and nobody the wiser until someone pushed a real
 file at the real deployment by hand.

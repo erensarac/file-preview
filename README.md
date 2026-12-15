@@ -699,10 +699,16 @@ there — including lines that impersonate other entries.
 
 ## The Node version is declared, not inherited
 
-`package.json` asks for Node `>=22.12.0`, and the number is not arbitrary:
-`require()` of an ES module became possible there, and was backported to
-20.19. Below that line, a CommonJS package requiring an ESM one throws
-`ERR_REQUIRE_ESM`.
+`package.json` asks for Node `22.x`, and it is written as a major rather than
+as the range the tree actually needs — `>=22.12.0` — because the platform
+reads the major and ignores the range. The first attempt used the range, the
+deployment kept the Node it already had, and Word kept failing.
+
+The number behind it: `require()` of an ES module became possible in Node
+22.12, backported to 20.19. Below that line a CommonJS package requiring an
+ESM one throws `ERR_REQUIRE_ESM`. `html-encoding-sniffer` states the same
+requirement itself — `^20.19.0 || ^22.12.0 || >=24.0.0` — which is the
+clearest evidence that the deployment was running outside it.
 
 That is not hypothetical here. `isomorphic-dompurify` pulls in jsdom, jsdom
 pulls in `html-encoding-sniffer`, and that package — CommonJS — requires

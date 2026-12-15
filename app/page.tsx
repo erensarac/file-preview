@@ -1,11 +1,16 @@
 import Link from "next/link";
 
 import FileWorkbench from "@/components/FileWorkbench";
+import StructuredData from "@/components/StructuredData";
 import { LANDING_PAGES } from "@/lib/landing";
+import { siteSchema, websiteSchema } from "@/lib/structured-data";
 
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col px-4 py-6 sm:px-6 sm:py-16">
+      {/* Home page only: one site name per domain, read from the root. */}
+      <StructuredData schema={websiteSchema()} />
+      <StructuredData schema={siteSchema()} />
       <header className="mb-6 sm:mb-8">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">file</h1>
         <p className="mt-2 text-sm text-muted sm:text-base">

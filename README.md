@@ -697,6 +697,29 @@ there — including lines that impersonate other entries.
   the user gets our message instead of a bare 413 — the upload is never
   attempted.
 
+## Dependencies and advisories
+
+`scripts/audit.mjs` is the gate, and CI runs it on every pull request. It
+fails on any high or critical advisory except the ones listed in it by
+identifier, each carrying the reason it was accepted — and it fails just as
+loudly when an exception stops being reported, because that means the
+advisory was fixed and the exception outlived it.
+
+It replaced `npm audit --audit-level=high`, which had gone permanently red.
+A high-severity advisory landed against `unzipper`, which reaches this tree
+through `exceljs`, and npm's only remedy is `exceljs@1.7.0` — three majors
+back, for the parser this project leans on hardest. A check that always fails
+carries as much information as one that always passes.
+
+One advisory is accepted today: `GHSA-2756-j7rr-9464`, Zip Slip in `unzipper`.
+It applies when extracted entries are written to disk, and `lib/parse-child.mjs`
+calls `workbook.xlsx.load(bytes)` — parsed in memory, never extracted to a
+path. That was checked at the call site rather than assumed.
+
+`xlsx` is installed from a tarball URL and the advisory database keys on
+registry versions, so npm audit has nothing to say about it either way. Its
+silence there is not evidence of anything.
+
 ## Development
 
 ```bash

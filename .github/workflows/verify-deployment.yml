@@ -131,10 +131,10 @@ jobs:
           echo "checking:    ${qualifies}" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "qualifies=${qualifies}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.qualify.outputs.qualifies == 'true'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.qualify.outputs.qualifies == 'true'
         with:
           node-version: 22
@@ -152,7 +152,7 @@ jobs:
       - name: Restore the browser
         id: browser-cache
         if: steps.qualify.outputs.qualifies == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.value }}
@@ -193,7 +193,7 @@ jobs:
 
       # The page's own state at the moment it failed. Without this the log says
       # an element was not found and nothing about what was there instead.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: deployment-failure
@@ -215,7 +215,7 @@ jobs:
       - name: Let the rate-limit window lapse
         run: sleep 70
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rate limits
         # Through the environment rather than interpolated into the script.

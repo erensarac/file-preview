@@ -24,19 +24,25 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
 
-      # ── Why `high` and not `moderate` ─────────────────────────────────────
+      # ── Why a script and not `npm audit --audit-level=high` ───────────────
       #
-      # Two moderate advisories are known and accepted: `exceljs` depends on a
-      # version of `uuid` with a missing bounds check, and the only fix npm
-      # offers is exceljs@3.4.0 — a *downgrade* across a major version, for a
-      # parser this project leans on heavily. The trade is not worth it, and a
-      # gate that is red on day one teaches everyone to ignore it.
+      # Because that gate went permanently red. A high-severity advisory
+      # arrived against `unzipper`, which reaches this tree through `exceljs`,
+      # and npm's only offered remedy is a three-major downgrade of the parser
+      # this project leans on hardest. A check that always fails carries as
+      # much information as one that always passes, and this repository has
+      # already paid once for not being able to tell the difference.
+      #
+      # `scripts/audit.mjs` fails on any high or critical advisory except the
+      # ones listed in it by identifier, each with the reason it was accepted
+      # — and fails just as loudly when an exception outlives its advisory, so
+      # the list cannot quietly rot.
       #
       # ── What this does not see ────────────────────────────────────────────
       #
@@ -46,16 +52,16 @@ jobs:
       # choosing the dependency: `node-xlsx`, which wraps the same tarball,
       # audits perfectly clean for exactly this reason.
       - name: Known advisories
-        run: npm audit --audit-level=high
+        run: node scripts/audit.mjs
 
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -77,7 +83,7 @@ jobs:
 
       - name: Restore the browser
         id: browser-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.value }}
@@ -99,7 +105,7 @@ jobs:
       - name: End-to-end tests
         run: npm test
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: playwright-report

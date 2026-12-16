@@ -343,6 +343,46 @@ implies an effect it does not have — the hierarchy is size and colour. A real
 bold would mean committing a font file, which is a lot of weight for a link
 preview.
 
+## What a search engine is told
+
+Three things carry the same claims — the page metadata, the Open Graph card
+and schema.org markup — so `lib/site.ts` holds the name and the one-line
+description, and the other two derive from it. That is not tidiness: Google's
+rule is that structured data must agree with the page it sits on, and markup
+found disagreeing is a reason to discard the markup or distrust the site.
+
+`lib/structured-data.ts` builds one `WebApplication` — the same one on every
+page, because there is one application: it is called `file` and it lives at
+the root. A landing page is a page *about* it, which its own title, canonical
+URL and a two-step `BreadcrumbList` already say. Markup that gave each page
+its own name and URL would describe nine applications and scatter across nine
+entities what should collect under one. `featureList` comes from the format
+registry, so a format added there is advertised by the same one-line change
+and a format removed stops being advertised.
+
+The home page additionally carries a `WebSite` node, and only the home page:
+Google supports one site name per domain or subdomain and reads it from the
+root. Without it the results named the site **Vercel** — derived from the
+registrable domain, which belongs to the host rather than to this. An
+`alternateName` is offered because `file` on its own is a common word, and a
+search engine that judges it too generic to be a name needs somewhere else to
+look.
+
+Two fields are deliberately absent. There is no `aggregateRating` or `review`:
+both would put stars in a search result and both would be invented, because
+nobody has rated this. There is no `dateModified` either — a date that updates
+on every deployment describes the build rather than the page, and is the
+pattern that teaches a crawler to ignore the field. The same reasoning keeps
+`lastModified` out of the sitemap.
+
+`tests/structured-data.spec.ts` compares the markup against each page's own
+title, description and canonical URL rather than merely asserting it is
+present, and walks the parsed tree to prove no page has grown a rating. It
+walks the tree rather than searching the text because the first version of
+that check searched for "review" and would have failed everywhere: "preview"
+contains it, and this product is called *file — preview any file in your
+browser*.
+
 ## Several files at once
 
 All three ways in — a drop, the picker, and a file the operating system hands
@@ -689,6 +729,60 @@ there — including lines that impersonate other entries.
   platform will silently override. Oversized files are caught in the browser so
   the user gets our message instead of a bare 413 — the upload is never
   attempted.
+
+## The Node version is declared, not inherited
+
+`package.json` asks for Node `22.x`, and it is written as a major rather than
+as the range the tree actually needs — `>=22.12.0` — because the platform
+reads the major and ignores the range. The first attempt used the range, the
+deployment kept the Node it already had, and Word kept failing.
+
+The number behind it: `require()` of an ES module became possible in Node
+22.12, backported to 20.19. Below that line a CommonJS package requiring an
+ESM one throws `ERR_REQUIRE_ESM`. `html-encoding-sniffer` states the same
+requirement itself — `^20.19.0 || ^22.12.0 || >=24.0.0` — which is the
+clearest evidence that the deployment was running outside it.
+
+That is not hypothetical here. `isomorphic-dompurify` pulls in jsdom, jsdom
+pulls in `html-encoding-sniffer`, and that package — CommonJS — requires
+`@exodus/bytes`, which ships ESM. On a modern Node this resolves silently. On
+an older one it throws, the Word parser fails, and the browser is told the
+document may be corrupt.
+
+**Word was the only format affected, and that is the clue that identified it.**
+It is the only server-parsed format that reaches the sanitiser: Excel never
+touches it, and Markdown is sanitised in the browser. So Excel kept working
+and Word did not, for months, because nothing checked Word on the deployment
+until `tests-deployment/word.spec.ts` was added — and it failed on its first
+run.
+
+Declaring the floor here rather than leaving it to the platform's default is
+the point. A deployment inherits whatever Node its host happens to select, and
+the difference between that and what CI runs is invisible until something in
+the dependency tree depends on it.
+
+## Dependencies and advisories
+
+`scripts/audit.mjs` is the gate, and CI runs it on every pull request. It
+fails on any high or critical advisory except the ones listed in it by
+identifier, each carrying the reason it was accepted — and it fails just as
+loudly when an exception stops being reported, because that means the
+advisory was fixed and the exception outlived it.
+
+It replaced `npm audit --audit-level=high`, which had gone permanently red.
+A high-severity advisory landed against `unzipper`, which reaches this tree
+through `exceljs`, and npm's only remedy is `exceljs@1.7.0` — three majors
+back, for the parser this project leans on hardest. A check that always fails
+carries as much information as one that always passes.
+
+One advisory is accepted today: `GHSA-2756-j7rr-9464`, Zip Slip in `unzipper`.
+It applies when extracted entries are written to disk, and `lib/parse-child.mjs`
+calls `workbook.xlsx.load(bytes)` — parsed in memory, never extracted to a
+path. That was checked at the call site rather than assumed.
+
+`xlsx` is installed from a tarball URL and the advisory database keys on
+registry versions, so npm audit has nothing to say about it either way. Its
+silence there is not evidence of anything.
 
 ## Development
 

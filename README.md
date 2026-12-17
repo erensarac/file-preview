@@ -586,9 +586,10 @@ there — including lines that impersonate other entries.
 
 ## Safety notes
 
-- Parser HTML output (Markdown, Word) goes through DOMPurify **in the adapter**,
-  before it reaches `dangerouslySetInnerHTML`. New `kind: "html"` adapters must
-  do the same.
+- Parser HTML output (Markdown, Word) goes through DOMPurify **in the browser**,
+  before it reaches `dangerouslySetInnerHTML`. A server parse returns
+  `kind: "unsafe-html"`, which no viewer accepts, so the only way to render it
+  is through `sanitizeServerDocument` — see below.
 - Relative link and image targets are stripped by the same sanitizer pass
   (`lib/document-html.ts`). A previewed document isn't hosted anywhere, so a
   relative href resolves against *our* origin — it navigates away from the
@@ -730,6 +731,37 @@ there — including lines that impersonate other entries.
   the user gets our message instead of a bare 413 — the upload is never
   attempted.
 
+## Sanitizing happens in the browser, and the types say so
+
+Word's HTML used to be sanitized on the server, in the same function that
+parsed the document. It read well — one policy, applied once, shared with
+Markdown — and it carried jsdom into a serverless function, where it broke
+Word in production for months. The section below has that story.
+
+So the pass moved to the tab. `parseOnServer` now returns mammoth's HTML
+exactly as mammoth wrote it, and `FileWorkbench` cleans it on arrival with the
+same `sanitizeDocumentHtml` Markdown already used. One policy, applied once,
+still shared — on the side that has a DOM already.
+
+What makes that safe is not a comment. The server returns a different shape:
+
+```ts
+export type ServerPreview =
+  | { kind: "sheet"; sheets: Sheet[] }
+  | { kind: "unsafe-html"; html: string };
+```
+
+`HtmlViewer` accepts `kind: "html"` and nothing else, and the only thing that
+turns one into the other is `sanitizeServerDocument`. Forgetting to sanitize is
+not an omission that quietly renders; it is a build failure.
+
+Two things follow from the move. The deployment no longer contains jsdom at
+all, so `ERR_REQUIRE_ESM` cannot return on a runtime downgrade —
+`tests/tracing.spec.ts` asserts its absence against the build's own trace
+manifest, next to the assertions that the parsers *are* present. And the
+serverless function is smaller, because the heaviest dependency in it was a
+DOM implementation shipped to clean a few kilobytes of HTML.
+
 ## The Node version is declared, not inherited
 
 `package.json` asks for Node `22.x`, and it is written as a major rather than
@@ -755,6 +787,11 @@ touches it, and Markdown is sanitised in the browser. So Excel kept working
 and Word did not, for months, because nothing checked Word on the deployment
 until `tests-deployment/word.spec.ts` was added — and it failed on its first
 run.
+
+The chain itself is gone now: with the sanitizer in the browser, nothing on the
+server requires `@exodus/bytes`, or jsdom, or a DOM at all. The declared Node
+version stays anyway. CI and the deployment agreeing on a runtime is worth
+having on its own — the whole bug was the two of them disagreeing.
 
 Declaring the floor here rather than leaving it to the platform's default is
 the point. A deployment inherits whatever Node its host happens to select, and

@@ -4,7 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { previewFile } from "@/app/actions/preview";
 import { reportClientFailure } from "@/app/actions/telemetry";
-import { hasClientParser, parseInBrowser } from "@/lib/adapters/client";
+import {
+  hasClientParser,
+  parseInBrowser,
+  sanitizeServerDocument,
+} from "@/lib/adapters/client";
 import { detectFormat, formatBytes } from "@/lib/formats";
 import type { PreviewDocument } from "@/lib/preview";
 import { safeErrorName, sizeBucket } from "@/lib/telemetry";
@@ -227,7 +231,9 @@ export default function FileWorkbench() {
       }
 
       if (result.ok) {
-        succeed(result.document);
+        // The action returns Word's HTML unsanitized, by type: `unsafe-html`
+        // has no viewer, and this is the one place it becomes renderable.
+        succeed(await sanitizeServerDocument(result.document));
       } else {
         fail(result.error);
       }

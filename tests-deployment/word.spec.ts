@@ -13,11 +13,14 @@ import { FIXTURE_DIR } from "../tests/fixtures";
  * not. A release that broke it would have left this suite green.
  *
  * Word's chain is the longest because it does not end at the parser. mammoth
- * turns the document into HTML, and that HTML is then sanitised by DOMPurify
- * through `isomorphic-dompurify`, which carries jsdom with it. Three
- * dependencies, two of them with their own platform requirements, and all of
- * it on the server rather than in the tab. Nothing about that is reproduced
- * by a local run.
+ * turns the document into HTML, and that HTML has to be sanitised before
+ * anything renders it. It used to be sanitised here, on the server, through
+ * `isomorphic-dompurify` and so through jsdom — which is exactly what this
+ * check caught failing, on its first run, on a Node the deployment had been
+ * running for months. The sanitiser now runs in the browser, so what this
+ * exercises is the whole route: upload, parse in a child process, return
+ * unsanitised HTML, clean it in the tab, render it. Nothing about that is
+ * reproduced by a local run.
  *
  * The Turkish line is deliberate. It is the one assertion here that fails if
  * the text survives but its encoding does not — a failure that looks like

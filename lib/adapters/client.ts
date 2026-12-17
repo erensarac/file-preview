@@ -11,6 +11,7 @@ import { extensionOf, FORMATS, getFormat, type FormatId } from "../formats";
 import {
   type Preview,
   type PreviewDocument,
+  type ServerPreviewDocument,
 } from "../preview";
 
 type ClientParser = (
@@ -281,5 +282,39 @@ export async function parseInBrowser(
       notices,
     },
     preview,
+  };
+}
+
+/**
+ * Cleans a server parse so a viewer can render it.
+ *
+ * The server hands Word's HTML over exactly as mammoth wrote it, so the
+ * document pass runs here instead — the same function, with the same policy,
+ * that Markdown's HTML goes through a few lines up. That keeps the only DOM
+ * implementation in the stack the one the browser already has, rather than
+ * jsdom inside a serverless function.
+ *
+ * Everything else a server parse produces is already a `Preview` and passes
+ * straight through.
+ */
+export async function sanitizeServerDocument(
+  document: ServerPreviewDocument,
+): Promise<PreviewDocument> {
+  const { preview } = document;
+  if (preview.kind !== "unsafe-html") {
+    return { ...document, preview };
+  }
+
+  const [{ default: DOMPurify }, { sanitizeDocumentHtml }] = await Promise.all([
+    import("dompurify"),
+    import("../document-html"),
+  ]);
+
+  return {
+    ...document,
+    preview: {
+      kind: "html",
+      html: sanitizeDocumentHtml(DOMPurify, preview.html),
+    },
   };
 }

@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
    * so it was bundled — present for the server, absent for the only thing that
    * actually loads it.
    */
-  serverExternalPackages: ["exceljs", "mammoth", "xlsx", "isomorphic-dompurify"],
+  serverExternalPackages: ["exceljs", "mammoth", "xlsx"],
   /*
    * The parse child is spawned by path at runtime rather than imported, so
    * nothing in the module graph points at it and the deployment's file tracing

@@ -100,8 +100,11 @@ a locked one, a Word document, and a spreadsheet opened from inside a zip.
 Word was missing from that list for a while, and its absence had a shape worth
 remembering: two of the three server-parsed formats are Excel, both were
 checked, and the third — the one with the longest chain behind it, since
-mammoth's HTML is then sanitised through `isomorphic-dompurify` and jsdom —
-was not. A release that broke only Word would have left the suite green. It exists because of
+mammoth's HTML was then sanitised on the server through
+`isomorphic-dompurify` and jsdom — was not. A release that broke only Word
+would have left the suite green, and one did, for months. That check is what
+found it; the sanitiser has since moved to the browser and the jsdom half of
+the chain is gone. It exists because of
 a release where **no Office file could be opened at all** — the suite green,
 the platform answering 200, and nobody the wiser until someone pushed a real
 file at the real deployment by hand.

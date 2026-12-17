@@ -261,6 +261,18 @@ test.describe("Markdown code blocks", () => {
 
   test("Word documents never load the highlighter", async ({ page }) => {
     await page.goto("/");
+
+    // Open a fence-free Markdown file first, for the same reason the test
+    // above does: Word's HTML is sanitized in this tab now, through the very
+    // pass Markdown's goes through, so that chunk is shared and has to be in
+    // the module cache before the count below means anything. A fence-free
+    // document loads it without loading the highlighter — which is what the
+    // test above measures from the other direction.
+    await page.setInputFiles('input[type="file"]', fixture("notes.md"));
+    await expect(
+      page.getByRole("heading", { name: "Release notes" }),
+    ).toBeVisible();
+
     const afterLoad: string[] = [];
     page.on("request", (request) => {
       if (request.url().endsWith(".js")) afterLoad.push(request.url());

@@ -49,6 +49,15 @@ test.describe("the deployed output", () => {
     expect(everything).toContain("parse-child.mjs");
   });
 
+  test("does not carry jsdom, which the browser's sanitizer replaced", () => {
+    // Word's HTML used to be sanitized here, through `isomorphic-dompurify`
+    // and so through jsdom — a dependency that requires a Node newer than the
+    // deployment was running, and that threw `ERR_REQUIRE_ESM` on every Word
+    // upload for months. The sanitizer now runs in the tab, and this asserts
+    // against the build's own manifest that nothing has quietly put it back.
+    expect(everything).not.toContain("node_modules/jsdom/");
+  });
+
   for (const parser of ["exceljs", "mammoth", "xlsx"]) {
     test(`carries ${parser}, which only the child imports`, () => {
       // Copying the child is not enough: a file the tracer never reads takes

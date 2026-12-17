@@ -47,10 +47,12 @@ async function highlightCodeBlocks(html: string): Promise<string | null> {
 /**
  * Renders HTML produced by an adapter.
  *
- * The `html` here has already been through DOMPurify — on the client for
- * Markdown, on the server for Word — which is what makes the
- * `dangerouslySetInnerHTML` below safe. Any new adapter emitting `kind: "html"`
- * must sanitize before returning, not here.
+ * The `html` here has already been through DOMPurify, in this tab, for both
+ * Markdown and Word — which is what makes the `dangerouslySetInnerHTML` below
+ * safe. A server parse cannot reach this component without being sanitized
+ * first: it returns `kind: "unsafe-html"`, which this viewer does not accept,
+ * and only `sanitizeServerDocument` widens it. Any new adapter emitting
+ * `kind: "html"` must sanitize before returning, not here.
  *
  * The highlighted version is not re-sanitized: Shiki builds its output from
  * parsed tokens rather than by interpolating the source, and a second pass

@@ -10,16 +10,17 @@ import "server-only";
  *
  * The parsing itself happens in a worker thread (`lib/parse-runner.ts`), so a
  * document that never finishes can be stopped rather than merely abandoned.
- * What stays here is everything that needs the type system or the sanitizer:
- * the budgets below, and the document pass Word shares with Markdown.
+ * What stays here is everything that needs the type system: the budgets
+ * below. Word's HTML leaves as `unsafe-html` and is sanitized in the browser,
+ * so nothing on this side loads a DOM implementation.
  */
 
 import { getFormat, type FormatId } from "../formats";
 import { runParseInWorker, type WorkerLimits } from "../parse-runner";
 import {
   MAX_PREVIEW_ROWS,
-  type Preview,
-  type PreviewDocument,
+  type ServerPreview,
+  type ServerPreviewDocument,
 } from "../preview";
 
 /** Column cap per sheet, so one pathological file can't produce a 10k-wide table. */
@@ -40,7 +41,7 @@ const MAX_PREVIEW_COLUMNS = 200;
  */
 const MAX_PREVIEW_CELLS = 100_000;
 const MAX_PREVIEW_SHEETS = 50;
-/** Word documents can expand the same way; DOMPurify repairs the cut. */
+/** Word documents can expand the same way; the browser's sanitizer repairs the cut. */
 const MAX_PREVIEW_HTML_BYTES = 2 * 1024 * 1024;
 
 /**
@@ -67,7 +68,7 @@ export function hasServerParser(id: FormatId): boolean {
 export async function parseOnServer(
   file: { name: string; size: number; bytes: Uint8Array },
   formatId: FormatId,
-): Promise<PreviewDocument> {
+): Promise<ServerPreviewDocument> {
   if (!hasServerParser(formatId)) {
     throw new Error(`${formatId} has no server parser`);
   }
@@ -79,20 +80,17 @@ export async function parseOnServer(
     LIMITS,
   );
 
-  let preview: Preview;
+  let preview: ServerPreview;
   if (result.kind === "sheet") {
     preview = { kind: "sheet", sheets: result.sheets };
   } else {
     /*
-     * Word's HTML is sanitized here rather than in the worker, so document
-     * policy — heading ids, stripped relative targets, focusable code blocks —
-     * is applied in exactly one place for both Markdown and Word.
+     * Handed over as mammoth wrote it. The document pass — heading ids,
+     * stripped relative targets, focusable code blocks — runs in the browser,
+     * where Markdown's HTML already went through it, so both formats still
+     * share one policy applied in one place.
      */
-    const [{ default: DOMPurify }, { sanitizeDocumentHtml }] = await Promise.all([
-      import("isomorphic-dompurify"),
-      import("../document-html"),
-    ]);
-    preview = { kind: "html", html: sanitizeDocumentHtml(DOMPurify, result.html) };
+    preview = { kind: "unsafe-html", html: result.html };
   }
 
   return {

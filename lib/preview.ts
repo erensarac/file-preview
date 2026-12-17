@@ -22,7 +22,12 @@ export interface Sheet {
 
 export type Preview =
   | { kind: "sheet"; sheets: Sheet[] }
-  /** Pre-sanitized HTML. Markdown and Word both land here. */
+  /**
+   * HTML that has already been through `sanitizeDocumentHtml`. Markdown and
+   * Word both land here, and it is the only shape `HtmlViewer` accepts —
+   * which is why `ServerPreview` below is a separate type and not a
+   * convention.
+   */
   | { kind: "html"; html: string }
   | { kind: "text"; text: string; language: string }
   /**
@@ -92,8 +97,31 @@ export interface PreviewDocument {
   preview: Preview;
 }
 
+/**
+ * What a *server* parse produces, before the browser has cleaned it.
+ *
+ * Word is the only server format that yields HTML, and that HTML is mammoth's
+ * own output: untrusted, and sanitized in the tab that renders it rather than
+ * in the function that parsed it. Sanitizing it on the server meant carrying
+ * jsdom into the deployment, which is what broke Word in production for
+ * months — see README.
+ *
+ * The separate `kind` is the enforcement. `HtmlViewer` accepts only
+ * `kind: "html"`, nothing widens `unsafe-html` into it except
+ * `sanitizeServerDocument`, so forgetting to sanitize is a type error rather
+ * than an omission that renders.
+ */
+export type ServerPreview =
+  | { kind: "sheet"; sheets: Sheet[] }
+  | { kind: "unsafe-html"; html: string };
+
+export interface ServerPreviewDocument {
+  meta: PreviewMeta;
+  preview: ServerPreview;
+}
+
 export type PreviewResult =
-  | { ok: true; document: PreviewDocument }
+  | { ok: true; document: ServerPreviewDocument }
   | { ok: false; error: string };
 
 /** Row cap applied to spreadsheets so a huge sheet can't lock up the tab. */
